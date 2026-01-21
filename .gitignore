@@ -1,0 +1,50 @@
+﻿# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.env
+*.log
+
+# Credentials
+google-credentials.json
+service-account*.json
+
+# Large data folders
+images/
+test_output/
+jobhawk-tracker/
+datasets/
+*.zip
+*.tar.gz
+
+# Test/temporary files (EXCLUDE these)
+test_*.py
+test_*.csv
+test_*.json
+*_test.py
+verify_setup.py
+main_test.py
+production.env
+start_celery.sh
+tasks_celery_app.py
+
+# Backups
+*.backup
+*.bak
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# KEEP these files (they will be committed):
+# !analyze_fatura_dataset.py
+# !augment_images.py
+# !extract_ocr.py
+# !extract_documentai.py
+# !extract_ocr_improved.py
