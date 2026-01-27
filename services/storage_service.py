@@ -4,8 +4,15 @@ import uuid
 from typing import BinaryIO, Tuple
 from datetime import datetime
 from config import settings
-import magic
 import logging
+
+# Try to import magic, fallback to extension-based detection
+try:
+    import magic
+    HAS_MAGIC = True
+except ImportError:
+    HAS_MAGIC = False
+    logging.warning("python-magic not available, using file extension detection")
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +58,12 @@ class StorageService:
         Returns:
             Tuple of (file_path, file_type, file_size)
         """
-        # Validate file type
-        file_type = self._get_file_type(file_content)
+        # Validate file type (pass filename for extension-based detection)
+        file_type = self._get_file_type(file_content, filename)
         if not self._is_allowed_file_type(filename):
             raise ValueError(f"File type not allowed: {filename}")
+        
+        logger.info(f"Detected file type: {file_type} for {filename}")
         
         # Validate file size
         file_size = len(file_content)
@@ -168,12 +177,48 @@ class StorageService:
         blob = self.bucket.blob(file_path)
         return blob.download_as_bytes()
     
-    def _get_file_type(self, file_content: bytes) -> str:
+    def _get_file_type(self, file_content: bytes, filename: str = None) -> str:
         """
-        Detect file MIME type from content.
+        Detect file type from content or filename.
+        Returns simple type: 'pdf', 'png', 'jpg', 'jpeg'
         """
-        mime = magic.from_buffer(file_content, mime=True)
-        return mime
+        # First try to detect from file extension (most reliable)
+        if filename:
+            ext = os.path.splitext(filename)[1].lower()
+            if ext == '.pdf':
+                return 'pdf'
+            elif ext in ['.jpg', '.jpeg']:
+                return 'jpg'
+            elif ext == '.png':
+                return 'png'
+        
+        # Fallback: try magic if available
+        if HAS_MAGIC:
+            try:
+                mime = magic.from_buffer(file_content, mime=True)
+                # Convert MIME type to simple type
+                if mime == 'application/pdf':
+                    return 'pdf'
+                elif mime == 'image/png':
+                    return 'png'
+                elif mime in ['image/jpeg', 'image/jpg']:
+                    return 'jpg'
+            except Exception:
+                pass
+        
+        # Final fallback: use filename extension if provided
+        if filename:
+            ext = os.path.splitext(filename)[1].lower()
+            if ext == '.pdf':
+                return 'pdf'
+            elif ext in ['.jpg', '.jpeg']:
+                return 'jpg'
+            elif ext == '.png':
+                return 'png'
+        
+        # Last resort: default to pdf
+        logger.warning("Could not determine file type, defaulting to 'pdf'")
+        return 'pdf'
     
     def _is_allowed_file_type(self, filename: str) -> bool:
         """

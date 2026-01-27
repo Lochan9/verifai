@@ -1,0 +1,68 @@
+/* VerifAI Brand Color System - New Design */
+:root {
+  /* Primary Colors: Blue Spectrum (60% of design) */
+  --deep-navy: #0A2463;        /* Primary headings, navigation text, footer backgrounds */
+  --electric-blue: #3E92CC;    /* Primary CTAs, interactive elements, links, highlights */
+  --light-blue: #7FB3D5;      /* Section backgrounds, hover states, subtle accents */
+  
+  /* Accent Colors: Green Success Spectrum (20% of design) */
+  --emerald-green: #00C896;    /* Success states, verification badges, positive metrics */
+  --mint-green: #B5F8DC;       /* Hover states on success elements, background tints */
+  
+  /* Neutral Foundation (15% of design) */
+  --charcoal: #1E1E2E;         /* Body text, card backgrounds in dark mode */
+  --slate-gray: #2D3142;       /* Secondary backgrounds, card shadows */
+  --silver: #BFC0C0;           /* Borders, dividers, placeholder text */
+  --off-white: #F8F9FA;        /* Primary backgrounds, card surfaces */
+  
+  /* Alert & Status Colors (5% of design) */
+  --warning-orange: #FF6B35;   /* Anomaly detection highlights, warnings */
+  --error-red: #D32F2F;        /* Critical alerts, fraud indicators */
+  --info-purple: #9B59B6;      /* Premium feature callouts, AI intelligence indicators */
+  
+  /* Gradients */
+  --hero-gradient: linear-gradient(135deg, #0A2463 0%, #3E92CC 100%);
+  --success-gradient: linear-gradient(135deg, #00C896 0%, #B5F8DC 100%);
+  --card-hover-gradient: linear-gradient(135deg, rgba(62, 146, 204, 0.1) 0%, rgba(0, 200, 150, 0.1) 100%);
+  
+  /* Typography */
+  --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Fira Code', 'JetBrains Mono', ui-monospace, monospace;
+  
+  /* Spacing */
+  --spacing-xs: 0.25rem;
+  --spacing-sm: 0.5rem;
+  --spacing-md: 1rem;
+  --spacing-lg: 1.5rem;
+  --spacing-xl: 2rem;
+  --spacing-2xl: 3rem;
+  --spacing-3xl: 4rem;
+  
+  /* Shadows */
+  --shadow-sm: 0 1px 3px rgba(10, 36, 99, 0.1);
+  --shadow-md: 0 4px 12px rgba(10, 36, 99, 0.15);
+  --shadow-lg: 0 8px 24px rgba(10, 36, 99, 0.2);
+  --shadow-xl: 0 16px 48px rgba(10, 36, 99, 0.25);
+  
+  /* Border Radius */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  
+  /* Transitions */
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 600ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+[data-theme="dark"] {
+  --deep-navy: #0A2463;
+  --electric-blue: #5BA8D9;
+  --light-blue: #8FC4E0;
+  --charcoal: #1E1E2E;
+  --slate-gray: #2D3142;
+  --off-white: #1E1E2E;
+  --silver: #6B7280;
+}

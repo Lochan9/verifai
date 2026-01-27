@@ -6,9 +6,10 @@ from typing import Generator
 import os
 
 # Database URL from environment
+# Use 127.0.0.1 instead of localhost to force IPv4 (avoids IPv6 issues)
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://postgres:postgres@localhost:5432/verifai"
+    "postgresql://postgres:postgres@127.0.0.1:5433/verifai"
 )
 
 # Create engine
@@ -60,9 +61,19 @@ def init_db():
     """
     from database.models import Base
     Base.metadata.create_all(bind=engine)
-    print("✓ Database tables created")
+    # Ensure users table exists (required for auth signup)
+    from sqlalchemy import text
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1 FROM users LIMIT 1"))
+    except Exception as e:
+        raise RuntimeError(
+            "Database table 'users' missing or inaccessible. "
+            "Ensure all models are loaded and create_all ran. Error: %s" % e
+        ) from e
+    print("OK Database tables created")
 
 if __name__ == "__main__":
     # For testing connection
     init_db()
-    print(f"✓ Connected to database: {DATABASE_URL}")
+    print(f"OK Connected to database: {DATABASE_URL}")

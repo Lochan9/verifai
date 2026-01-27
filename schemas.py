@@ -9,6 +9,38 @@ class OrganizationCreate(BaseModel):
     name: str
     email: str
 
+def _email_looks_valid(v: str) -> str:
+    s = (v or "").strip()
+    if not s or "@" not in s or s.count("@") != 1:
+        raise ValueError("Invalid email format")
+    return s
+
+class AuthSignup(BaseModel):
+    email: str = Field(..., min_length=1, description="Email address")
+    password: str = Field(..., min_length=8, max_length=20, description="8-20 characters")
+    name: str = Field(..., min_length=1, description="Organization name")
+
+    @validator("email")
+    def check_email(cls, v: str) -> str:
+        return _email_looks_valid(v)
+
+class AuthLogin(BaseModel):
+    email: str = Field(..., min_length=1)
+    password: str
+
+    @validator("email")
+    def check_email(cls, v: str) -> str:
+        return _email_looks_valid(v)
+
+class OrgSummary(BaseModel):
+    id: str
+    name: str
+    email: str
+
+class AuthResponse(BaseModel):
+    api_key: str
+    organization: OrgSummary
+
 class OrganizationResponse(BaseModel):
     id: str
     name: str
@@ -110,6 +142,18 @@ class InvoiceListItem(BaseModel):
     currency: Optional[str]
     created_at: datetime
     processed_at: Optional[datetime]
+    validation_errors: Optional[List[Dict]] = []  # Include validation errors to detect duplicates
+    validation_warnings: Optional[List[Dict]] = []  # Include validation warnings to detect issues
+    fraud_score: Optional[float] = None  # Include fraud score for AI insights
+    ocr_confidence_avg: Optional[float] = None  # Include OCR confidence for AI insights
+    
+    @validator('validation_errors', pre=True)
+    def ensure_errors_list(cls, v):
+        return v if v is not None and isinstance(v, list) else []
+    
+    @validator('validation_warnings', pre=True)
+    def ensure_warnings_list(cls, v):
+        return v if v is not None and isinstance(v, list) else []
     
     class Config:
         from_attributes = True

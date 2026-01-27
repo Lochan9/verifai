@@ -1,0 +1,474 @@
+# VerifAI - Architecture Diagrams
+
+## Simple ASCII Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    VERIFAI PRODUCTION ARCHITECTURE              │
+│                     Google Cloud Platform (GCP)                 │
+└─────────────────────────────────────────────────────────────────┘
+
+┌───────────────────────────────────────────────────────────────┐
+│  CLIENT LAYER                                                 │
+├─────────────────┬─────────────────┬──────────────────────────┤
+│  Web Dashboard  │   Mobile App    │   API Integrations       │
+│  (React)        │   (Future)      │   (Customer Systems)     │
+│  ✓ Production   │   ○ Planned     │   ✓ Webhooks Ready       │
+└────────┬────────┴────────┬────────┴────────┬─────────────────┘
+         │                 │                 │
+         └─────────────────┴─────────────────┘
+                          │
+                    HTTPS (TLS 1.3)
+                          │
+                          ▼
+┌─────────────────────────────────────────────────────────────────┐
+│  API GATEWAY LAYER - Cloud Run (Auto-scaling 0-1000 instances) │
+├─────────────────────────────────────────────────────────────────┤
+│  FastAPI REST API                                               │
+│  • JWT/API Key Authentication    • Rate Limiting                │
+│  • Request Validation            • OpenAPI Documentation        │
+│  • Error Handling                • CORS Support                 │
+│  ✓ https://verifai-api-678813934994.us-central1.run.app        │
+└────────┬──────────────┬──────────────┬───────────────────────┬─┘
+         │              │              │                       │
+    ┌────┘         ┌────┘         ┌────┘                  ┌────┘
+    │              │              │                       │
+    ▼              ▼              ▼                       ▼
+┌─────────┐  ┌──────────┐  ┌──────────┐           ┌──────────┐
+│Cloud SQL│  │MemoryStore│ │  Cloud   │           │  Redis   │
+│         │  │           │ │ Storage  │           │  Queue   │
+│PostgreSQL│ │  Redis    │ │          │           │          │
+│10.64.0.3│  │10.210.64. │ │ Invoices │           │Celery Jobs│
+│         │  │   219     │ │ Files    │           │          │
+│Multi-   │  │Job Queue +│ │PDF/PNG/  │           │Pending   │
+│tenant   │  │Cache      │ │JPG       │           │Tasks     │
+│6 Tables │  │✓ Production│ │✓ Production│          │✓ Production│
+└────┬────┘  └─────┬─────┘  └─────┬────┘           └────┬─────┘
+     │             │              │                     │
+     │             └──────────────┴─────────────────────┘
+     │                            │
+     │                            │ Celery Worker
+     │                            │ Fetches Jobs
+     │                            ▼
+     │              ┌─────────────────────────────────────┐
+     │              │ PROCESSING LAYER - Compute Engine   │
+     │              ├─────────────────────────────────────┤
+     │              │  Celery Workers (e2-small VM)       │
+     │              │  • Async job processing             │
+     │              │  • Retry with exponential backoff   │
+     │              │  • 2-20 concurrent workers          │
+     │              │  • IP: 10.128.0.2                   │
+     │              │  ✓ Production Ready                 │
+     │              └────────┬────────────────┬───────────┘
+     │                       │                │
+     │                 ┌─────┘                └────────┐
+     │                 │                               │
+     │                 ▼                               ▼
+     │       ┌─────────────────┐           ┌──────────────────┐
+     │       │  Document AI    │           │   Custom ML      │
+     │       │  (OCR Service)  │           │   (Future)       │
+     │       │  • Extract Data │           │  • Fraud Detect  │
+     │       │  • 20+ Fields   │           │  • Risk Scoring  │
+     │       │  • Confidence   │           │  • Classification│
+     │       │  ✓ 100% Success │           │  ○ Planned       │
+     │       └────────┬────────┘           └──────────────────┘
+     │                │
+     │                │ Extracted Data
+     │                │
+     └────────────────┴─────────────────────┐
+                      │                     │
+                      ▼                     ▼
+            ┌──────────────────┐  ┌──────────────────┐
+            │  Save to         │  │  Trigger         │
+            │  Cloud SQL       │  │  Webhooks        │
+            │  ✓ Complete      │  │  ✓ Notify        │
+            └──────────────────┘  └─────────┬────────┘
+                                            │
+                                            ▼
+                                  ┌──────────────────┐
+                                  │  Customer System │
+                                  │  (ERP, etc.)     │
+                                  └──────────────────┘
+
+═══════════════════════════════════════════════════════════════════
+
+INFRASTRUCTURE DETAILS:
+
+┌─────────────────────────────────────────────────────────────────┐
+│  NETWORKING (VPC - Private Network)                             │
+├─────────────────────────────────────────────────────────────────┤
+│  • VPC Network: default                                         │
+│  • VPC Connector: verifai-connector (Cloud Run → VPC)           │
+│  • All services use private IPs (no public access)              │
+│  • Cloud NAT for outbound internet (Document AI, webhooks)      │
+│  ✓ Production Configured                                        │
+└─────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────┐
+│  SECURITY & COMPLIANCE                                          │
+├─────────────────────────────────────────────────────────────────┤
+│  • Cloud IAM (service accounts, roles)                          │
+│  • Secret Manager (credentials, API keys)                       │
+│  • Encryption at rest (automatic)                               │
+│  • Encryption in transit (TLS 1.3)                              │
+│  • Multi-tenant data isolation (tenant_id filtering)            │
+│  • Complete audit trail (processing_logs table)                 │
+│  ✓ Production Security Enabled                                  │
+└─────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────┐
+│  MONITORING & LOGGING                                           │
+├─────────────────────────────────────────────────────────────────┤
+│  • Cloud Monitoring (metrics, dashboards, alerts)               │
+│  • Cloud Logging (centralized logs)                             │
+│  • Error tracking and reporting                                 │
+│  • Performance monitoring                                       │
+│  • Uptime monitoring                                            │
+│  ✓ Available in GCP Console                                     │
+└─────────────────────────────────────────────────────────────────┘
+
+═══════════════════════════════════════════════════════════════════
+
+INVOICE PROCESSING FLOW (Step by Step):
+
+┌─────────┐     ┌─────────┐     ┌─────────┐     ┌─────────┐
+│ 1.UPLOAD│ ──▶ │2. STORE │ ──▶ │3. QUEUE │ ──▶ │4. FETCH │
+│  Via API│     │Cloud    │     │ Redis   │     │ Celery  │
+│         │     │Storage  │     │ Job     │     │ Worker  │
+└─────────┘     └─────────┘     └─────────┘     └─────────┘
+                                                      │
+                                                      ▼
+┌─────────┐     ┌─────────┐     ┌─────────┐     ┌─────────┐
+│9.WEBHOOK│ ◀── │8. SAVE  │ ◀── │7.VALIDATE│ ◀─ │5.EXTRACT│
+│ Notify  │     │Cloud SQL│     │Rules/AI │     │Doc AI   │
+│Customer │     │Database │     │Fraud    │     │OCR Data │
+└─────────┘     └─────────┘     └─────────┘     └─────────┘
+
+Average Processing Time: 4.6 seconds
+Success Rate: 100% on critical fields
+Cost per Invoice: $0.0015 (Document AI only)
+
+═══════════════════════════════════════════════════════════════════
+
+COST BREAKDOWN (Production):
+
+Monthly Infrastructure Costs (Current - Low Volume):
+  • Cloud SQL (db-f1-micro):        $7/month
+  • Cloud Memorystore (1GB):       $35/month
+  • Cloud Run (API):                $5/month
+  • Cloud Storage:                  $2/month
+  • Compute Engine (Celery):       $15/month
+  • VPC Connector:                  $8/month
+  • Networking:                     $3/month
+  ─────────────────────────────────────────
+  TOTAL INFRASTRUCTURE:            $75/month
+
+Per-Invoice Costs:
+  • Document AI:              $0.0015/invoice
+  
+  At 10,000 invoices/month:
+    • Document AI:                  $15/month
+    • Total monthly cost:           $90/month
+    
+  At 100,000 invoices/month:
+    • Document AI:                 $150/month
+    • Infrastructure (scaled):     $400/month
+    • Total monthly cost:          $550/month
+
+Gross Margin: ~85% at scale
+
+═══════════════════════════════════════════════════════════════════
+
+DEPLOYMENT ARCHITECTURE:
+
+┌───────────────────────────────────────────────────────────────┐
+│  PRODUCTION ENVIRONMENT (verify-481612)                       │
+├───────────────────────────────────────────────────────────────┤
+│                                                               │
+│  Region: us-central1 (Iowa, USA)                              │
+│                                                               │
+│  ┌─────────────────────────────────────────────────────────┐ │
+│  │  Cloud Run (Serverless Containers)                      │ │
+│  │  ├─ verifai-api                                         │ │
+│  │  │  ├─ Min instances: 0                                 │ │
+│  │  │  ├─ Max instances: 1000                              │ │
+│  │  │  ├─ Memory: 512Mi                                    │ │
+│  │  │  ├─ CPU: 1                                           │ │
+│  │  │  ├─ Timeout: 300s                                    │ │
+│  │  │  └─ Concurrency: 80 req/instance                     │ │
+│  └─────────────────────────────────────────────────────────┘ │
+│                                                               │
+│  ┌─────────────────────────────────────────────────────────┐ │
+│  │  Compute Engine (VMs)                                   │ │
+│  │  ├─ verifai-celery (us-central1-a)                      │ │
+│  │  │  ├─ Machine: e2-small (2 vCPU, 2GB RAM)              │ │
+│  │  │  ├─ Workers: 2-4 concurrent                          │ │
+│  │  │  ├─ Auto-restart on failure                          │ │
+│  │  │  └─ Future: Auto-scaling instance group              │ │
+│  └─────────────────────────────────────────────────────────┘ │
+│                                                               │
+│  ┌─────────────────────────────────────────────────────────┐ │
+│  │  Managed Services                                       │ │
+│  │  ├─ Cloud SQL: verifai-postgres (db-f1-micro)           │ │
+│  │  ├─ Memorystore: verifai-redis-dev (1GB basic)          │ │
+│  │  ├─ Cloud Storage: verifai-invoices-678813934994        │ │
+│  │  └─ Document AI: Invoice Parser Processor               │ │
+│  └─────────────────────────────────────────────────────────┘ │
+│                                                               │
+└───────────────────────────────────────────────────────────────┘
+
+═══════════════════════════════════════════════════════════════════
+
+KEY DESIGN DECISIONS:
+
+1. ✓ Multi-tenant from Day 1
+   → All data isolated by tenant_id
+   → Easier than retrofitting later
+   → Scales to 1000s of customers
+
+2. ✓ Async Processing (Celery)
+   → Non-blocking uploads
+   → Better user experience
+   → Handles scale and retries
+
+3. ✓ Cloud-Native Architecture
+   → Serverless API (Cloud Run)
+   → Managed databases (Cloud SQL, Memorystore)
+   → Auto-scaling built-in
+   → Pay for what you use
+
+4. ✓ Private Networking
+   → All services on private IPs
+   → VPC for security
+   → No public database access
+
+5. ✓ Document AI Over Custom OCR
+   → Faster to market (no ML training)
+   → Enterprise-grade accuracy
+   → Can switch to custom later
+
+6. ✓ Complete Audit Trail
+   → Every status change logged
+   → Compliance-ready
+   → Debugging and analytics
+
+═══════════════════════════════════════════════════════════════════
+```
+
+## Detailed Component Diagram
+
+```
+                    ┌──────────────────────────────────┐
+                    │   CLOUD RUN (API)                │
+                    │   ┌──────────────────────────┐   │
+                    │   │  FastAPI Application     │   │
+                    │   │  ┌────────────────────┐  │   │
+                    │   │  │  main.py           │  │   │
+                    │   │  │  ├─ 13 endpoints   │  │   │
+                    │   │  │  ├─ Auth middleware│  │   │
+                    │   │  │  └─ Error handlers │  │   │
+                    │   │  └────────────────────┘  │   │
+                    │   │                          │   │
+                    │   │  ┌────────────────────┐  │   │
+                    │   │  │  Services          │  │   │
+                    │   │  │  ├─ storage_service│  │   │
+                    │   │  │  ├─ webhook_service│  │   │
+                    │   │  │  └─ documentai_svc │  │   │
+                    │   │  └────────────────────┘  │   │
+                    │   └──────────────────────────┘   │
+                    └────────────┬─────────────────────┘
+                                 │
+         ┌───────────────────────┼──────────────────────┐
+         │                       │                      │
+         ▼                       ▼                      ▼
+┌─────────────────┐    ┌─────────────────┐   ┌─────────────────┐
+│  CLOUD STORAGE  │    │   CLOUD SQL     │   │  MEMORYSTORE    │
+│                 │    │                 │   │                 │
+│  Bucket:        │    │  Database:      │   │  Instance:      │
+│  verifai-       │    │  verifai        │   │  verifai-redis  │
+│  invoices-*     │    │                 │   │                 │
+│                 │    │  Tables:        │   │  Used for:      │
+│  Structure:     │    │  • organizations│   │  • Job queue    │
+│  /tenant-id/    │    │  • invoices     │   │  • Task results │
+│  /uploads/      │    │  • line_items   │   │  • Cache        │
+│  /YYYY/MM/DD/   │    │  • vendors      │   │  • Sessions     │
+│  /uuid.ext      │    │  • logs         │   │                 │
+│                 │    │  • webhooks     │   │  Capacity: 1GB  │
+│  ✓ Production   │    │  ✓ Production   │   │  ✓ Production   │
+└────────┬────────┘    └────────┬────────┘   └────────┬────────┘
+         │                      │                     │
+         │                      │                     │
+         └──────────────────────┴─────────────────────┘
+                                │
+                                │ Workers read from all
+                                ▼
+                    ┌──────────────────────────────────┐
+                    │  COMPUTE ENGINE (Celery)         │
+                    │  ┌────────────────────────────┐  │
+                    │  │  Celery Worker Process     │  │
+                    │  │  ┌──────────────────────┐  │  │
+                    │  │  │ 1. Get job from Redis│  │  │
+                    │  │  │ 2. Fetch file (GCS)  │  │  │
+                    │  │  │ 3. Call Document AI  │  │  │
+                    │  │  │ 4. Parse results     │  │  │
+                    │  │  │ 5. Validate data     │  │  │
+                    │  │  │ 6. Save to SQL       │  │  │
+                    │  │  │ 7. Update Redis      │  │  │
+                    │  │  │ 8. Trigger webhook   │  │  │
+                    │  │  └──────────────────────┘  │  │
+                    │  └────────────────────────────┘  │
+                    │  ✓ Production (IP: 10.128.0.2)   │
+                    └──────────────┬───────────────────┘
+                                   │
+                                   │ Calls external AI
+                                   ▼
+                    ┌──────────────────────────────────┐
+                    │  GOOGLE CLOUD DOCUMENT AI        │
+                    │  ┌────────────────────────────┐  │
+                    │  │  Invoice Parser Processor  │  │
+                    │  │  • Project: 678813934994   │  │
+                    │  │  • Processor: 965509c5...  │  │
+                    │  │  • Location: us            │  │
+                    │  │                            │  │
+                    │  │  Extracts:                 │  │
+                    │  │  ✓ Invoice number          │  │
+                    │  │  ✓ Date, due date          │  │
+                    │  │  ✓ Vendor details          │  │
+                    │  │  ✓ Amounts (sub, tax, tot) │  │
+                    │  │  ✓ Line items              │  │
+                    │  │  ✓ Currency, PO number     │  │
+                    │  │                            │  │
+                    │  │  Performance:              │  │
+                    │  │  • 100% success on key     │  │
+                    │  │  • 68.3% avg confidence    │  │
+                    │  │  • 4.6s processing time    │  │
+                    │  └────────────────────────────┘  │
+                    │  ✓ Production Ready              │
+                    └──────────────────────────────────┘
+```
+
+## Data Flow Sequence
+
+```
+USER ACTION → API RESPONSE → BACKGROUND PROCESSING → COMPLETION
+
+Step 1: User uploads invoice.pdf
+        ↓
+Step 2: POST /api/v1/invoices/upload
+        │ Validate file (type, size)
+        │ Save to Cloud Storage
+        │ Create invoice record in Cloud SQL (status: uploaded)
+        │ Queue Celery task in Redis
+        │ Update status → queued
+        ↓
+Step 3: API responds immediately (< 500ms)
+        {
+          "invoice_id": "uuid",
+          "status": "queued",
+          "message": "Invoice uploaded and queued"
+        }
+        ↓
+Step 4: Celery worker picks up job from Redis queue
+        ↓
+Step 5: Worker fetches invoice.pdf from Cloud Storage
+        ↓
+Step 6: Worker calls Document AI API
+        │ Send PDF bytes
+        │ Receive structured data (JSON)
+        │ Parse into invoice fields
+        ↓
+Step 7: Worker validates data
+        │ Check for duplicates
+        │ Run anomaly detection
+        │ Apply business rules
+        │ Calculate fraud score
+        ↓
+Step 8: Worker saves to Cloud SQL
+        │ Update invoice record with extracted data
+        │ Create vendor if new
+        │ Create line items
+        │ Add processing log entries
+        │ Update status → completed
+        ↓
+Step 9: Worker triggers webhooks
+        │ POST to customer's webhook URL
+        │ Include HMAC signature
+        │ Retry if delivery fails
+        ↓
+Step 10: User polls GET /api/v1/invoices/{id}
+         or receives webhook notification
+         ↓
+         Invoice is ready!
+
+Total Time: ~5-30 seconds depending on file size
+```
+
+## Database Schema Diagram
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│  MULTI-TENANT DATABASE SCHEMA (PostgreSQL)                      │
+└─────────────────────────────────────────────────────────────────┘
+
+organizations (Tenants)
+├─ id (PK, UUID)
+├─ name, email
+├─ api_key (unique, indexed)
+├─ settings (JSON)
+├─ plan_tier
+├─ is_active
+└─ created_at, updated_at
+    │
+    │ 1:N relationship
+    ├──────────────────────────────┐
+    │                              │
+    ▼                              ▼
+invoices                        vendors
+├─ id (PK)                      ├─ id (PK)
+├─ tenant_id (FK, indexed) ────→├─ tenant_id (FK, indexed)
+├─ vendor_id (FK) ──────────────┘
+├─ filename, file_path          ├─ name, tax_id (indexed)
+├─ status (enum)                ├─ contact info
+├─ invoice_number (indexed)     ├─ address
+├─ invoice_date, due_date       ├─ is_whitelisted
+├─ total_amount (indexed)       ├─ is_blacklisted
+├─ vendor_name                  ├─ risk_level
+├─ ocr_confidence_avg           ├─ total_invoices
+├─ validation_errors (JSON)     ├─ total_amount
+├─ fraud_score                  ├─ average_invoice_amount
+├─ meta_data (JSON)             └─ created_at, updated_at
+└─ created_at, updated_at
+    │
+    │ 1:N relationship
+    ├──────────────────┬─────────────────┐
+    ▼                  ▼                 ▼
+invoice_line_items  processing_logs   webhooks
+├─ id (PK)          ├─ id (PK)        ├─ id (PK)
+├─ invoice_id (FK)  ├─ invoice_id     ├─ tenant_id (FK)
+├─ tenant_id (FK)   ├─ tenant_id      ├─ url
+├─ line_number      ├─ status         ├─ event_type
+├─ description      ├─ message        ├─ secret
+├─ quantity         ├─ error_details  ├─ is_active
+├─ unit_price       ├─ processing_time├─ retry_count
+├─ line_total       └─ created_at     └─ last_triggered_at
+└─ created_at
+
+All tables have tenant_id for row-level security
+All foreign keys have indexes for query performance
+All tables have created_at, updated_at timestamps
+```
+
+## Legend
+
+```
+✓ = Production Ready (Live and working)
+🔨 = In Progress (Being built)
+○ = Planned (Designed but not started)
+✗ = Out of Scope (Not building)
+
+Color Coding:
+  Green  = Production ready, fully functional
+  Orange = In development, partially working
+  Purple = Planned, design complete
+  Gray   = Future consideration, not prioritized
+```

@@ -1,25 +1,95 @@
 # main.py
-from fastapi import FastAPI, File, UploadFile, Depends, HTTPException, Header, Query
+from pathlib import Path
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, File, UploadFile, Depends, HTTPException, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError, OperationalError
 from typing import Optional, List
 import uuid
 from datetime import datetime
+import logging
 
 from config import settings
 from database.connection import get_db, init_db
 from database.models import (
-    Organization, Invoice, Vendor, Webhook, ProcessingStatus, ProcessingLog
+    Organization, Invoice, Vendor, Webhook, User, ProcessingStatus, ProcessingLog
 )
+from passlib.context import CryptContext
+
+password_ctx = CryptContext(schemes=["bcrypt"], deprecated="auto")
 from services.storage_service import storage_service
 from tasks.process_invoice import process_invoice_task
-from schemas import *
+from schemas import (
+    OrganizationCreate, OrganizationResponse,
+    AuthSignup, AuthLogin, AuthResponse, OrgSummary,
+    InvoiceUploadResponse, InvoiceDetailResponse, InvoiceListResponse, InvoiceListItem,
+    VendorResponse, WebhookCreate, WebhookResponse, ProcessingLogResponse, SuccessResponse,
+)
+
+# Configure logging first
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+# Lifespan event handler (replaces deprecated on_event)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Initialize database on startup."""
+    # Startup
+    init_db()
+    logger.info(f"{settings.APP_NAME} v{settings.APP_VERSION} started")
+    yield
+    # Shutdown (if needed)
+    logger.info(f"{settings.APP_NAME} shutting down")
 
 # Initialize FastAPI app
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    description="Enterprise-grade invoice processing and validation API"
+    lifespan=lifespan,
+    description="""
+    Enterprise-grade invoice processing and validation API.
+    
+    ## Features
+    
+    * **Document AI OCR**: Extract 20+ fields from PDF, PNG, or JPG invoices
+    * **Validation**: Duplicate detection, business rules, data quality checks
+    * **Fraud Detection**: Anomaly detection and risk scoring
+    * **Webhooks**: Real-time notifications for invoice events
+    * **Multi-tenant**: Complete data isolation per organization
+    * **Audit Trail**: Full processing logs for compliance
+    
+    ## Authentication
+    
+    All API endpoints (except `/api/v1/organizations` and `/health`) require an API key.
+    Include it in the `X-API-Key` header.
+    
+    ## Processing Flow
+    
+    1. Upload invoice via `POST /api/v1/invoices/upload`
+    2. Invoice is queued and processed asynchronously
+    3. Document AI extracts data
+    4. Validation and fraud detection run
+    5. Results saved to database
+    6. Webhooks triggered (if configured)
+    
+    Average processing time: ~4.6 seconds
+    """,
+    contact={
+        "name": "VerifAI Support",
+        "url": "https://verifai.example.com/support",
+    },
+    license_info={
+        "name": "Proprietary",
+    },
 )
 
 # CORS middleware
@@ -31,12 +101,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Startup event
-@app.on_event("startup")
-async def startup_event():
-    """Initialize database on startup."""
-    # init_db()  # Commented out - initialize separately
-    print(f"✓ {settings.APP_NAME} v{settings.APP_VERSION} started")
+# Logging middleware (first, to log all requests)
+from middleware.logging import LoggingMiddleware
+app.add_middleware(LoggingMiddleware)
+
+# Rate limiting middleware
+from middleware.rate_limit import RateLimitMiddleware
+app.add_middleware(
+    RateLimitMiddleware,
+    requests_per_minute=300,  # 300 requests per minute per API key (generous limit for dashboard)
+    requests_per_hour=10000   # 10000 requests per hour per API key (generous limit for active usage)
+)
+
+# Enhanced error handlers
+from middleware.error_handler import (
+    validation_exception_handler,
+    http_exception_handler,
+    general_exception_handler
+)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_exception_handler(Exception, general_exception_handler)
 
 # Authentication dependency
 async def get_current_organization(
@@ -94,6 +179,149 @@ def get_current_org_info(
     Get current organization information.
     """
     return current_org
+
+# ============================================================================
+# AUTH ENDPOINTS (email/password)
+# ============================================================================
+
+@app.post("/api/v1/auth/signup", response_model=AuthResponse)
+def auth_signup(data: AuthSignup, db: Session = Depends(get_db)):
+    """
+    Sign up: create organization + user. Returns api_key for API access.
+    """
+    try:
+        existing_org = db.query(Organization).filter(Organization.email == data.email).first()
+        if existing_org:
+            raise HTTPException(status_code=400, detail="An account with this email already exists")
+        existing_user = db.query(User).filter(User.email == data.email).first()
+        if existing_user:
+            raise HTTPException(status_code=400, detail="An account with this email already exists")
+
+        # Validate password length (8-20 characters)
+        # Pydantic already validates min_length=8 and max_length=20, but we double-check here
+        if len(data.password) < 8:
+            raise HTTPException(
+                status_code=400,
+                detail="Password must be at least 8 characters.",
+            )
+        if len(data.password) > 20:
+            raise HTTPException(
+                status_code=400,
+                detail="Password cannot exceed 20 characters.",
+            )
+        
+        org = Organization(
+            name=data.name,
+            email=data.email,
+            api_key=f"vfai_{uuid.uuid4().hex}",
+        )
+        db.add(org)
+        db.flush()
+        
+        # Hash password with error handling for bcrypt compatibility issues
+        try:
+            password_hash = password_ctx.hash(data.password)
+        except ValueError as hash_err:
+            err_msg = str(hash_err).lower()
+            # If bcrypt throws 72-byte error for a valid-length password, it's a version issue
+            if "password" in err_msg and ("72" in err_msg or "byte" in err_msg) and len(data.password) <= 20:
+                logger.error("Bcrypt version compatibility issue: %s (password length: %d)", hash_err, len(data.password))
+                raise HTTPException(
+                    status_code=500,
+                    detail="Password hashing service error. Please ensure bcrypt is properly installed: pip install bcrypt==4.1.2",
+                )
+            # Re-raise other ValueErrors to be caught by outer handler
+            raise
+        
+        user = User(
+            email=data.email,
+            password_hash=password_hash,
+            organization_id=org.id,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(org)
+        return AuthResponse(
+            api_key=org.api_key,
+            organization=OrgSummary(id=org.id, name=org.name, email=org.email),
+        )
+    except HTTPException:
+        raise
+    except IntegrityError as e:
+        db.rollback()
+        logger.warning("Signup IntegrityError: %s", e)
+        raise HTTPException(
+            status_code=400,
+            detail="An account with this email already exists",
+        )
+    except OperationalError as e:
+        db.rollback()
+        logger.exception("Signup OperationalError: %s", e)
+        err = str(e).lower()
+        if "does not exist" in err or "relation" in err or "table" in err:
+            raise HTTPException(
+                status_code=503,
+                detail="Database schema may be out of date. Restart the API to initialize tables, or run migrations.",
+            )
+        raise HTTPException(
+            status_code=503,
+            detail="Database temporarily unavailable. Please try again later.",
+        )
+    except ValueError as e:
+        db.rollback()
+        err_msg = str(e).lower()
+        password_len = len(data.password)
+        # Log the actual error for debugging
+        logger.error("Signup ValueError caught: %s (full error: %s, password length: %d)", 
+                     e, repr(e), password_len)
+        
+        # Check if this is a bcrypt 72-byte error, but only if password is actually > 20 chars
+        # (bcrypt may throw this error due to version issues even for short passwords)
+        if "password" in err_msg and ("cannot be longer than 72 bytes" in err_msg or "exceed 72" in err_msg or "truncate" in err_msg):
+            if password_len > 20:
+                # Password is actually too long
+                raise HTTPException(
+                    status_code=400,
+                    detail="Password cannot exceed 20 characters.",
+                )
+            else:
+                # Password is valid length but bcrypt is failing - likely version issue
+                logger.error("Bcrypt error for valid password length (%d chars). This may indicate a bcrypt/passlib version compatibility issue.", password_len)
+                raise HTTPException(
+                    status_code=500,
+                    detail="Password hashing failed. Please contact support or try again later.",
+                )
+        
+        # For other ValueErrors, include the actual error message for debugging
+        error_detail = str(e)
+        if getattr(settings, "DEBUG", False):
+            error_detail = f"Validation error: {error_detail} (password length: {password_len})"
+        raise HTTPException(status_code=400, detail=error_detail)
+    except Exception as e:
+        db.rollback()
+        logger.exception("Signup unexpected error: %s", e)
+        detail = "Sign-up failed. Please try again or contact support."
+        if getattr(settings, "DEBUG", False):
+            detail = f"Sign-up failed: {type(e).__name__}: {e!s}"
+        raise HTTPException(status_code=500, detail=detail)
+
+
+@app.post("/api/v1/auth/login", response_model=AuthResponse)
+def auth_login(data: AuthLogin, db: Session = Depends(get_db)):
+    """
+    Log in with email + password. Returns api_key for API access.
+    """
+    user = db.query(User).filter(User.email == data.email).first()
+    if not user or not password_ctx.verify(data.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    org = db.query(Organization).filter(Organization.id == user.organization_id).first()
+    if not org or not org.is_active:
+        raise HTTPException(status_code=403, detail="Organization is inactive")
+    return AuthResponse(
+        api_key=org.api_key,
+        organization=OrgSummary(id=org.id, name=org.name, email=org.email),
+    )
+
 
 # ============================================================================
 # INVOICE ENDPOINTS
@@ -435,6 +663,23 @@ def health_check():
         "version": settings.APP_VERSION,
         "timestamp": datetime.utcnow().isoformat()
     }
+
+# Serve frontend (SPA) when built
+_frontend_dist = Path(__file__).resolve().parent / "frontend" / "dist"
+if _frontend_dist.is_dir():
+    _assets = _frontend_dist / "assets"
+    if _assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(_assets)), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_spa(full_path: str):
+        """Serve index.html for SPA routes (everything not API/docs/health/assets)."""
+        if full_path.startswith("api") or full_path == "health" or full_path.startswith("docs") or full_path == "openapi.json":
+            raise HTTPException(status_code=404, detail="Not found")
+        index = _frontend_dist / "index.html"
+        if not index.is_file():
+            raise HTTPException(status_code=404, detail="Frontend not built")
+        return FileResponse(str(index))
 
 if __name__ == "__main__":
     import uvicorn

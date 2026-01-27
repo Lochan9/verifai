@@ -36,7 +36,7 @@ class Organization(Base):
     api_key = Column(String(255), unique=True, index=True)
     
     # Settings
-    settings = Column(JSON, default={})  # Validation thresholds, rules, etc.
+    settings = Column(JSON, default=dict)  # Validation thresholds, rules, etc.
     
     # Timestamps
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -50,6 +50,20 @@ class Organization(Base):
     invoices = relationship("Invoice", back_populates="organization", cascade="all, delete-orphan")
     vendors = relationship("Vendor", back_populates="organization", cascade="all, delete-orphan")
     webhooks = relationship("Webhook", back_populates="organization", cascade="all, delete-orphan")
+    users = relationship("User", back_populates="organization", cascade="all, delete-orphan")
+
+
+# Users (email/password auth, one per org for signup flow)
+class User(Base):
+    __tablename__ = "users"
+    
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    email = Column(String(255), nullable=False, unique=True, index=True)
+    password_hash = Column(String(255), nullable=False)
+    organization_id = Column(String(36), ForeignKey("organizations.id"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    organization = relationship("Organization", back_populates="users")
 
 # Main Invoice Table
 class Invoice(Base):

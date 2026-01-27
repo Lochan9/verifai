@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     
     # File Storage
     STORAGE_TYPE: str = "local"  # local, s3, or gcs
-    STORAGE_PATH: str = "/home/claude/verifai_storage"  # For local storage
+    STORAGE_PATH: str = "D:\\verifai_storage"  # For local storage (Windows default)
     
     # Google Cloud Storage
     GCS_BUCKET_NAME: Optional[str] = None  # For GCS storage
